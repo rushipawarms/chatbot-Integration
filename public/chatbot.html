@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Chatbot Widget</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --fg: #1a1a1a;
+    --bubble-bot: #eef0f3;
+    --bubble-user: #4f46e5;
+    --bubble-user-fg: #ffffff;
+    --accent: #4f46e5;
+  }
+  [data-theme="dark"] {
+    --bg: #1f2128;
+    --fg: #f2f2f2;
+    --bubble-bot: #2e313a;
+    --bubble-user: #6366f1;
+    --bubble-user-fg: #ffffff;
+    --accent: #818cf8;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--fg);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    transition: background .2s, color .2s;
+  }
+  header {
+    padding: 12px 16px;
+    border-bottom: 1px solid rgba(128,128,128,.2);
+    font-weight: 600;
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; }
+  #messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .msg {
+    max-width: 80%;
+    padding: 8px 12px;
+    border-radius: 12px;
+    font-size: 13px;
+    line-height: 1.4;
+    white-space: pre-wrap;
+  }
+  .bot { align-self: flex-start; background: var(--bubble-bot); border-bottom-left-radius: 2px; }
+  .user { align-self: flex-end; background: var(--bubble-user); color: var(--bubble-user-fg); border-bottom-right-radius: 2px; }
+  form {
+    display: flex;
+    gap: 8px;
+    padding: 10px;
+    border-top: 1px solid rgba(128,128,128,.2);
+  }
+  input {
+    flex: 1;
+    border: 1px solid rgba(128,128,128,.3);
+    background: transparent;
+    color: var(--fg);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 13px;
+    outline: none;
+  }
+  button {
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button:disabled { opacity: .5; cursor: default; }
+</style>
+</head>
+<body>
+  <header><span class="dot"></span><span id="header-title">Support Bot</span></header>
+  <div id="messages"></div>
+  <form id="form">
+    <input id="input" type="text" placeholder="Type a message…" autocomplete="off" />
+    <button type="submit">Send</button>
+  </form>
+
+<script>
+  // ---------------------------------------------------------------------
+  // This file simulates a THIRD-PARTY chatbot that a vendor would normally
+  // host on their own domain (e.g. https://widget.somevendor.com/chat).
+  // The React app loads it in an <iframe> and the two sides talk ONLY
+  // through window.postMessage — exactly like a real cross-origin embed.
+  // ---------------------------------------------------------------------
+
+  // In production, replace "*" with the exact parent origin for security.
+  const PARENT_ORIGIN = "*";
+
+  const messagesEl = document.getElementById("messages");
+  const form = document.getElementById("form");
+  const input = document.getElementById("input");
+  const titleEl = document.getElementById("header-title");
+
+  let userName = null;
+
+  function addMessage(sender, text) {
+    const div = document.createElement("div");
+    div.className = "msg " + (sender === "user" ? "user" : "bot");
+    div.textContent = text;
+    messagesEl.appendChild(div);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  // Very small rule-based "brain" so the demo works with no API key/cost.
+  function botReply(text) {
+    const t = text.toLowerCase();
+    if (t.includes("hello") || t.includes("hi")) {
+      return userName ? `Hello ${userName}! How can I help you today?` : "Hello! How can I help you today?";
+    }
+    if (t.includes("name")) {
+      return userName ? `You're chatting as ${userName}.` : "I don't know your name yet — the host app can tell me!";
+    }
+    if (t.includes("theme") || t.includes("dark") || t.includes("light")) {
+      return "Try the 'Toggle theme' button in the app outside this window — I'll update instantly.";
+    }
+    if (t.includes("help")) {
+      return "I'm a demo bot. Ask me about 'name', 'theme', or just say hi!";
+    }
+    return "Got it — that's a demo reply, but notice this whole exchange is also visible in the React app's log outside this iframe.";
+  }
+
+  function sendToParent(type, payload) {
+    window.parent.postMessage({ source: "iframe-chatbot", type, payload }, PARENT_ORIGIN);
+  }
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text) return;
+    addMessage("user", text);
+    sendToParent("USER_MESSAGE", { text });
+    input.value = "";
+
+    setTimeout(() => {
+      const reply = botReply(text);
+      addMessage("bot", reply);
+      sendToParent("BOT_MESSAGE", { text: reply });
+    }, 400);
+  });
+
+  // Listen for commands coming FROM the React app.
+  window.addEventListener("message", (event) => {
+    const msg = event.data;
+    if (!msg || msg.source !== "react-host") return;
+
+    switch (msg.type) {
+      case "SET_USER":
+        userName = msg.payload?.name || null;
+        titleEl.textContent = userName ? `Support Bot · ${userName}` : "Support Bot";
+        addMessage("bot", `Hi ${userName}! I can see who you are because the host app told me.`);
+        break;
+      case "SET_THEME":
+        document.documentElement.setAttribute("data-theme", msg.payload?.theme === "dark" ? "dark" : "light");
+        break;
+      case "PING":
+        sendToParent("PONG", { time: Date.now() });
+        break;
+      default:
+        break;
+    }
+  });
+
+  // Announce readiness once this "third-party" widget has booted.
+  addMessage("bot", "Hi there! Ask me anything (try 'hello', 'help', or 'theme').");
+  sendToParent("CHATBOT_READY", {});
+</script>
+</body>
+</html>
